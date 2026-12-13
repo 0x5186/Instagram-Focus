@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleDevelopmentRegion</key><string>fr</string>
+<key>CFBundleExecutable</key><string>InstagramFocus</string>
+<key>CFBundleIdentifier</key><string>com.0x5186.instagramfocus</string>
+<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+<key>CFBundleName</key><string>InstagramFocus</string>
+<key>CFBundleDisplayName</key><string>Instagram Focus</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>1.0.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>MinimumOSVersion</key><string>16.0</string>
+<key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
+<key>UIDeviceFamily</key><array><integer>1</integer></array>
+<key>LSRequiresIPhoneOS</key><true/>
+<key>UILaunchScreen</key><dict/>
+<key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
+<key>NSCameraUsageDescription</key><string>Pour publier une photo si tu le souhaites.</string>
+<key>NSPhotoLibraryUsageDescription</key><string>Pour sélectionner une photo à publier.</string>
+<key>NSMicrophoneUsageDescription</key><string>Pour les messages audio si disponibles.</string>
+</dict></plist>

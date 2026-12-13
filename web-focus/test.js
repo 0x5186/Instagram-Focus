@@ -1,0 +1,14 @@
+const assert = require('node:assert/strict');
+const {classify, canonical, recommended} = require('./focus.js');
+const base = 'https://www.instagram.com/';
+assert.equal(classify('/direct/t/123/').dm,true);
+assert.equal(classify('/stories/a/123/').reel,null);
+assert.equal(classify('/explore/').explore,true);
+assert.equal(canonical('/reels/',base),base+'?variant=following');
+assert.equal(canonical('/reels/ABC_123/',base),base+'reel/ABC_123/');
+assert.equal(canonical('/reel/ABC_123/',base),base+'reel/ABC_123/');
+assert.equal(canonical('/direct/inbox/',base),base+'direct/inbox/');
+assert.equal(recommended('Suggestions pour vous'),true);
+assert.equal(recommended('Suggested posts'),true);
+assert.equal(recommended('Un ami'),false);
+console.log('Focus route and label tests passed');
