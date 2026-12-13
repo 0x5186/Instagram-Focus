@@ -28,6 +28,7 @@
     return;
   }
   if (!['instagram.com', 'www.instagram.com'].includes(location.hostname)) return;
+  function install() {
   const root = document.documentElement;
   const approved = new WeakSet();
   const nativePush = history.pushState;
@@ -161,4 +162,14 @@
   setMode();
   if (current().reelFeed || (current().plural && current().reel)) redirect(location.href);
   schedule();
+  }
+  if (document.documentElement) install();
+  else {
+    const waitForRoot = new MutationObserver(() => {
+      if (!document.documentElement) return;
+      waitForRoot.disconnect();
+      install();
+    });
+    waitForRoot.observe(document, {childList:true});
+  }
 })();
