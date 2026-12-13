@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,6 +30,7 @@ jobs:
           cp web-focus/Info.plist web-focus/focus.js "$app/"
           plutil -lint "$app/Info.plist"
           chmod +x "$app/InstagramFocus"
+          xcrun lipo -verify_arch arm64 "$app/InstagramFocus"
           cd "$RUNNER_TEMP/package"
           /usr/bin/zip -qry "$RUNNER_TEMP/Instagram-Focus-Web.ipa" Payload
           unzip -tq "$RUNNER_TEMP/Instagram-Focus-Web.ipa"
