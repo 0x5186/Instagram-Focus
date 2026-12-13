@@ -12,6 +12,9 @@
       plural: parts[0] === 'reels'
     };
   }
+  function authPath(path) {
+    return /^(accounts|challenge|checkpoint|captcha|oauth|login|two_factor|web|consent|privacy)$/.test(path.split('/').filter(Boolean)[0] || '');
+  }
   function canonical(url, base) {
     const u = new URL(url, base);
     if (!['instagram.com', 'www.instagram.com'].includes(u.hostname)) return u.href;
@@ -24,12 +27,21 @@
     return /^(suggested (for you|posts|reels|accounts)|because you (follow|watched)|recommended for you|suggestions pour vous|suggestions pour toi|publications suggérées|reels suggérés|comptes suggérés|recommandé pour (vous|toi)|sponsorisé|sponsored)(?:\s|$)/i.test(text.trim());
   }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { classify, canonical, recommended };
+    module.exports = { classify, canonical, recommended, authPath };
     return;
   }
   if (!['instagram.com', 'www.instagram.com'].includes(location.hostname)) return;
   function install() {
+  if (authPath(location.pathname) || !window.__instagramFocusEnabled) return;
+  if (window.__instagramFocusInstalled) {
+    if (window.__instagramFocusSync) window.__instagramFocusSync();
+    return;
+  }
+  window.__instagramFocusInstalled = true;
   const root = document.documentElement;
+  function enabled() {
+    return window.__instagramFocusEnabled === true && !authPath(location.pathname) && !document.querySelector('input[type="password"]');
+  }
   const approved = new WeakSet();
   const nativePush = history.pushState;
   const nativeReplace = history.replaceState;
@@ -39,9 +51,11 @@
   function current() { return classify(location.pathname); }
   function setMode() {
     const c = current();
-    root.classList.toggle('focus-feed', c.feed);
-    root.classList.toggle('focus-explore', c.explore);
-    root.classList.toggle('focus-reel', !!c.reel);
+    const on = enabled();
+    root.classList.toggle('focus-enabled', on);
+    root.classList.toggle('focus-feed', on && c.feed);
+    root.classList.toggle('focus-explore', on && c.explore);
+    root.classList.toggle('focus-reel', on && !!c.reel);
     activeReel = c.reel;
   }
   function redirect(url) {
@@ -49,9 +63,10 @@
     if (next !== location.href) location.replace(next);
   }
   function guardedHistory(original, context, args) {
-    if (args.length < 3 || args[2] == null) return original.apply(context, args);
+    if (args.length < 3 || args[2] == null || !enabled()) { const r = original.apply(context, args); schedule(); return r; }
     let next;
     try { next = new URL(args[2], location.href); } catch (_) { return original.apply(context, args); }
+    if (authPath(next.pathname)) { const r = original.apply(context, args); setMode(); schedule(); return r; }
     const target = classify(next.pathname);
     if (activeReel && target.reel && target.reel !== activeReel) return;
     if (target.reelFeed || (target.plural && target.reel)) {
@@ -67,9 +82,9 @@
   history.replaceState = function (...args) { return guardedHistory(nativeReplace, this, args); };
   const css = document.createElement('style');
   css.textContent = [
-    'a[href="/reels/"],a[href="/reels"],a[href="/reel/"],a[href="/reel"]{display:none!important}',
-    'a[href^="/reels/?"]{display:none!important}',
-    '.focus-hidden{display:none!important}',
+    '.focus-enabled a[href="/reels/"],.focus-enabled a[href="/reels"],.focus-enabled a[href="/reel/"],.focus-enabled a[href="/reel"]{display:none!important}',
+    '.focus-enabled a[href^="/reels/?"]{display:none!important}',
+    '.focus-enabled .focus-hidden{display:none!important}',
     '.focus-explore main a[href^="/p/"],.focus-explore main a[href^="/reel/"],.focus-explore main a[href^="/reels/"],.focus-explore main a[href^="/tv/"]{display:none!important}',
     '.focus-reel [aria-label="Next reel"],.focus-reel [aria-label="Previous reel"],.focus-reel [aria-label="Reel suivant"],.focus-reel [aria-label="Reel précédent"]{display:none!important}'
   ].join('\n');
@@ -78,6 +93,8 @@
   function hide(el) { if (el) el.classList.add('focus-hidden'); }
   function scan() {
     scheduled = false;
+    setMode();
+    if (!enabled()) return;
     if (lastURL !== location.href) {
       lastURL = location.href;
       const c = current();
@@ -120,6 +137,7 @@
     requestAnimationFrame(scan);
   }
   document.addEventListener('click', event => {
+    if (!enabled()) return;
     const el = event.target instanceof Element ? event.target : event.target?.parentElement;
     if (!el) return;
     const a = el.closest('a[href]');
@@ -144,14 +162,14 @@
     }
   }, true);
   document.addEventListener('play', e => {
-    if (current().feed && e.target instanceof HTMLVideoElement && !approved.has(e.target)) e.target.pause();
+    if (enabled() && current().feed && e.target instanceof HTMLVideoElement && !approved.has(e.target)) e.target.pause();
   }, true);
   let touch = null;
   document.addEventListener('touchstart', e => {
     touch = e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null;
   }, {passive: true, capture: true});
   document.addEventListener('touchmove', e => {
-    if (!current().reel || !touch || e.touches.length !== 1) return;
+    if (!enabled() || !current().reel || !touch || e.touches.length !== 1) return;
     const el = e.target instanceof Element ? e.target : null;
     if (!el || el.closest('input, textarea, [contenteditable="true"], [role="slider"], [role="dialog"]')) return;
     const dx = Math.abs(e.touches[0].clientX - touch[0]), dy = Math.abs(e.touches[0].clientY - touch[1]);
@@ -159,8 +177,9 @@
   }, {passive: false, capture: true});
   window.addEventListener('popstate', () => { setMode(); schedule(); });
   new MutationObserver(schedule).observe(root, {childList:true, subtree:true, attributes:true, attributeFilter:['href','autoplay']});
+  window.__instagramFocusSync = function () { setMode(); schedule(); };
   setMode();
-  if (current().reelFeed || (current().plural && current().reel)) redirect(location.href);
+  if (enabled() && (current().reelFeed || (current().plural && current().reel))) redirect(location.href);
   schedule();
   }
   if (document.documentElement) install();

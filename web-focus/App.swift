@@ -21,12 +21,16 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 }
 
-final class FocusController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+final class FocusController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKHTTPCookieStoreObserver {
     private var web: WKWebView!
     private let origin = "https://www.instagram.com"
     private var following: String { origin + "/?variant=following" }
     private var lastReelRedirect: URL?
     private var redirectTime = Date.distantPast
+    private var focusScript = ""
+    private var hasSession = false
+    private var navigationItems: [UIBarButtonItem] = []
+    private var urlObservation: NSKeyValueObservation?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -38,7 +42,7 @@ final class FocusController: UIViewController, WKNavigationDelegate, WKUIDelegat
         config.mediaTypesRequiringUserActionForPlayback = []
         if let file = Bundle.main.url(forResource: "focus", withExtension: "js"),
            let script = try? String(contentsOf: file, encoding: .utf8) {
-            config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            focusScript = script
         } else {
             let label = UILabel()
             label.text = "Filtre Focus introuvable. Réinstalle l’application."
@@ -62,6 +66,8 @@ final class FocusController: UIViewController, WKNavigationDelegate, WKUIDelegat
         }
         func space() -> UIBarButtonItem { UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil) }
         bar.items = [UIBarButtonItem(image: UIImage(systemName: "chevron.left"), style: .plain, target: self, action: #selector(back)), space(), item("Abonn.", #selector(feed)), space(), item("Stories", #selector(stories)), space(), item("Recherche", #selector(search)), space(), item("DM", #selector(messages))]
+        navigationItems = (bar.items ?? []).filter { $0.action != nil && $0.action != #selector(back) }
+        navigationItems.forEach { $0.isEnabled = false }
         view.addSubview(bar)
         view.addSubview(web)
         NSLayoutConstraint.activate([
@@ -73,14 +79,67 @@ final class FocusController: UIViewController, WKNavigationDelegate, WKUIDelegat
             web.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             web.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
         ])
-        load(following)
+        // Never inject Focus scripts into the sign-in or verification flow.
+        let store = config.websiteDataStore.httpCookieStore
+        store.add(self)
+        urlObservation = web.observe(\.url, options: [.new]) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.refreshFocus() }
+        }
+        store.getAllCookies { [weak self] cookies in
+            guard let self else { return }
+            self.hasSession = self.sessionPresent(cookies)
+            self.load(self.hasSession ? self.following : self.origin + "/accounts/login/")
+            self.refreshFocus()
+        }
+    }
+
+    private func sessionPresent(_ cookies: [HTTPCookie]) -> Bool {
+        // Check the cookie's name/domain/expiry only. Do not copy or log its value.
+        cookies.contains {
+            $0.name == "sessionid" &&
+            ($0.domain == "instagram.com" || $0.domain.hasSuffix(".instagram.com")) &&
+            ($0.expiresDate.map { $0 > Date() } ?? true)
+        }
+    }
+
+    private func authPage(_ url: URL?) -> Bool {
+        guard let url else { return true }
+        let first = url.path.split(separator: "/").first.map(String.init) ?? ""
+        return ["accounts", "challenge", "checkpoint", "captcha", "oauth", "login", "two_factor", "web", "consent", "privacy"].contains(first)
+    }
+
+    private func refreshFocus() {
+        guard let web else { return }
+        let enabled = hasSession && !authPage(web.url)
+        navigationItems.forEach { $0.isEnabled = enabled }
+        guard !web.isLoading, let url = web.url, allowed(url) else { return }
+        if enabled {
+            // The JS also checks the actual document path and login form before activating.
+            web.evaluateJavaScript("window.__instagramFocusEnabled = true;\n" + focusScript, completionHandler: nil)
+        } else {
+            // Do not install anything on auth pages. If this is an SPA transition,
+            // deactivate already-installed UI filters immediately.
+            web.evaluateJavaScript("if (window.__instagramFocusInstalled) { window.__instagramFocusEnabled = false; if (window.__instagramFocusSync) window.__instagramFocusSync(); }", completionHandler: nil)
+        }
+    }
+
+    func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
+        cookieStore.getAllCookies { [weak self] cookies in
+            guard let self else { return }
+            self.hasSession = self.sessionPresent(cookies)
+            self.refreshFocus()
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        cookiesDidChange(in: webView.configuration.websiteDataStore.httpCookieStore)
     }
 
     private func load(_ string: String) {
         guard let url = URL(string: string) else { return }
         web.load(URLRequest(url: url))
     }
-    @objc private func back() { if web.canGoBack { web.goBack() } else { feed() } }
+    @objc private func back() { if web.canGoBack { web.goBack() } else if hasSession { feed() } else { load(origin + "/accounts/login/") } }
     @objc private func feed() { load(following) }
     @objc private func stories() { load(origin + "/") }
     @objc private func search() { load(origin + "/explore/") }
@@ -124,6 +183,7 @@ final class FocusController: UIViewController, WKNavigationDelegate, WKUIDelegat
         guard let url = action.request.url else { decisionHandler(.cancel); return }
         if action.targetFrame?.isMainFrame == false { decisionHandler(.allow); return }
         if !allowed(url) { decisionHandler(.cancel); return }
+        if !hasSession || authPage(url) || authPage(webView.url) { decisionHandler(.allow); return }
         if let current = reelID(webView.url), let next = reelID(url), current != next {
             decisionHandler(.cancel); return
         }
@@ -136,7 +196,13 @@ final class FocusController: UIViewController, WKNavigationDelegate, WKUIDelegat
     }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if action.targetFrame == nil, let url = action.request.url { route(url, in: webView) }
+        if action.targetFrame == nil, let url = action.request.url, allowed(url) {
+            if !hasSession || authPage(url) || authPage(webView.url) {
+                webView.load(action.request)
+            } else {
+                route(url, in: webView)
+            }
+        }
         return nil
     }
 
@@ -145,7 +211,7 @@ final class FocusController: UIViewController, WKNavigationDelegate, WKUIDelegat
         guard ns.code != NSURLErrorCancelled, ns.code != 102, presentedViewController == nil else { return }
         let alert = UIAlertController(title: "Connexion impossible", message: "Vérifie ta connexion puis réessaie.", preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Réessayer", style: .default) { [weak self] _ in
-            if webView.url == nil { self?.feed() } else { webView.reload() }
+            if webView.url == nil { self?.load("https://www.instagram.com/accounts/login/") } else { webView.reload() }
         })
         alert.addAction(UIAlertAction(title: "Fermer", style: .cancel))
         present(alert, animated: true)
