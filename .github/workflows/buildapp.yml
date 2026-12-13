@@ -3,31 +3,30 @@
 # https://github.com/ISnackable/YTCubePlus/blob/main/.github/workflows/Build.yml
 # https://github.com/BandarHL/BHTwitter/actions/workflows/build.yml
 
-name: Build and Package SCInsta
+name: Build Instagram Focus
 
 on:
     workflow_dispatch:
         inputs:
-            decrypted_instagram_url:
-                description: "The direct URL to the decrypted Instagram IPA"
-                default: ""
+            mode:
+                description: Build compatibility mode
                 required: true
-                type: string
-            upload_artifact:
-                description: "Upload Artifact"
-                default: true
-                required: false
-                type: boolean
+                default: experimental
+                type: choice
+                options:
+                    - experimental
+                    - stable
   
 concurrency:
     group: ${{ github.workflow }}-${{ github.ref }}
     cancel-in-progress: true
 jobs:
     build:
-        name: Build SCInsta
+        name: Build Instagram Focus
+        if: ${{ github.event.repository.private }}
         runs-on: macos-latest
         permissions:
-            contents: write
+            contents: read
 
         steps:
             - name: Checkout Main
@@ -90,13 +89,19 @@ jobs:
                 cd main
 
                 mkdir -p packages
-                wget "$Instagram_URL" --no-verbose -O packages/com.burbn.instagram.ipa
+                test -n "$Instagram_URL" || { echo "Missing IPA URL secret"; exit 1; }
+                curl --fail --silent --show-error --location "$Instagram_URL" -o packages/com.burbn.instagram.ipa
 
                 ls -la packages
                 
               env:
                 THEOS: ${{ github.workspace }}/theos
-                Instagram_URL: ${{ inputs.decrypted_instagram_url }}
+                Instagram_URL: ${{ inputs.mode == 'stable' && secrets.INSTAGRAM_STABLE_IPA_URL || inputs.mode == 'experimental' && secrets.INSTAGRAM_EXPERIMENTAL_IPA_URL || '' }}
+
+            - name: Validate source IPA
+              run: python3 main/focus/check_ipa.py main/packages/com.burbn.instagram.ipa "$MODE" >> "$GITHUB_ENV"
+              env:
+                MODE: ${{ inputs.mode }}
 
             - name: Get SCInsta Version
               id: scinsta_version
@@ -122,31 +127,18 @@ jobs:
               env:
                 THEOS: ${{ github.workspace }}/theos
 
-            - name: Rename IPA to include version info
+            - name: Rename and validate output
               run: |
-                cd main/packages
-                mv "$(ls -t | head -n1)" "SCInsta_sideloaded_v${SCINSTA_VERSION}.ipa"
+                test -s main/packages/SCInsta-sideloaded.ipa
+                mv main/packages/SCInsta-sideloaded.ipa "main/packages/Instagram-Focus-${IG_VERSION}-${MODE}.ipa"
+              env:
+                MODE: ${{ inputs.mode }}
 
-            - name: Pass package name to upload action
-              id: package_name
-              run: |
-                echo "package=$(ls -t main/packages |  head -n1)" >> "$GITHUB_OUTPUT"
-
-            - name: Upload Artifact
-              if: ${{ inputs.upload_artifact }}
+            - name: Upload IPA (private repositories only)
+              if: ${{ github.event.repository.private }}
               uses: actions/upload-artifact@v4
               with:
-                name: SCInsta_sideloaded_v${{ steps.scinsta_version.outputs.version }}
-                path: ${{ github.workspace }}/main/packages/${{ steps.package_name.outputs.package }}
+                name: Instagram-Focus-${{ env.IG_VERSION }}-${{ inputs.mode }}
+                path: main/packages/Instagram-Focus-*.ipa
                 if-no-files-found: error
-
-            - name: Create Release
-              uses: softprops/action-gh-release@v2.0.6
-              with:
-                name: SCInsta_sideloaded_v${{ steps.scinsta_version.outputs.version }}
-                files: ${{ github.workspace }}/main/packages/SCInsta_sideloaded_v*.ipa
-                draft: true
-
-            - name: Output Release URL
-              run: |
-                echo "::notice::Release available at: https://github.com/${{ github.repository }}/releases"
+                retention-days: 1

@@ -1,6 +1,7 @@
 #import "../../Utils.h"
 
 BOOL isSurfaceShown(IGMainAppSurfaceIntent *surface) {
+    if (![surface respondsToSelector:@selector(tabStringFromSurfaceIntent)]) return YES;
     BOOL isShown = YES;
 
     // Feed
@@ -19,7 +20,7 @@ BOOL isSurfaceShown(IGMainAppSurfaceIntent *surface) {
     }
 
     // Create
-    else if ([(NSNumber *)[surface valueForKey:@"_subtype"] unsignedIntegerValue] == 3 && [SCIUtils getBoolPref:@"hide_create_tab"]) {
+    else if ([SCIUtils getBoolPref:@"hide_create_tab"] && [(NSNumber *)[surface valueForKey:@"_subtype"] unsignedIntegerValue] == 3) {
         isShown = NO;
     }
 
@@ -30,7 +31,10 @@ NSArray *filterSurfacesArray(NSArray *surfaces) {
     NSMutableArray *filteredSurfaces = [NSMutableArray array];
 
     for (IGMainAppSurfaceIntent *surface in surfaces) {
-        if (![surface isKindOfClass:%c(IGMainAppSurfaceIntent)]) break;
+        if (![surface respondsToSelector:@selector(tabStringFromSurfaceIntent)]) {
+            [filteredSurfaces addObject:surface];
+            continue;
+        }
 
         if (isSurfaceShown(surface)) {
             [filteredSurfaces addObject:surface];
@@ -54,7 +58,7 @@ NSArray *filterSurfacesArray(NSArray *surfaces) {
     // Prevents the wrong icon from being shown as selected because of mismatched surface array indexes
     NSArray *_tabBarSurfaces = [SCIUtils getIvarForObj:self name:"_tabBarSurfaces"];
 
-    [SCIUtils setIvarForObj:self name:"_tabBarSurfaces" value:filterSurfacesArray(_tabBarSurfaces)];
+    if (_tabBarSurfaces) [SCIUtils setIvarForObj:self name:"_tabBarSurfaces" value:filterSurfacesArray(_tabBarSurfaces)];
     
     %orig;
 }

@@ -3,9 +3,17 @@
 @implementation SCIUtils
 
 + (BOOL)getBoolPref:(NSString *)key {
-    if (![key length] || [[NSUserDefaults standardUserDefaults] objectForKey:key] == nil) return false;
-
-    return [[NSUserDefaults standardUserDefaults] boolForKey:key];
+    static NSSet<NSString *> *restrictions;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        restrictions = [NSSet setWithArray:@[
+            @"hide_reels_tab", @"disable_scrolling_reels",
+            @"no_suggested_post", @"no_suggested_reels",
+            @"no_suggested_account", @"no_suggested_threads",
+            @"hide_explore_grid", @"disable_feed_autoplay"
+        ]];
+    });
+    return key != nil && [restrictions containsObject:key];
 }
 + (double)getDoublePref:(NSString *)key {
     if (![key length] || [[NSUserDefaults standardUserDefaults] objectForKey:key] == nil) return 0;
@@ -90,11 +98,8 @@
     [topMostController() presentViewController:acVC animated:true completion:nil];
 }
 + (void)showSettingsVC:(UIWindow *)window {
-    UIViewController *rootController = [window rootViewController];
-    SCISettingsViewController *settingsViewController = [SCISettingsViewController new];
-    UINavigationController *navigationController = [[UINavigationController alloc] initWithRootViewController:settingsViewController];
-    
-    [rootController presentViewController:navigationController animated:YES completion:nil];
+    // Focus has no runtime settings menu.
+    (void)window;
 }
 
 // Colours

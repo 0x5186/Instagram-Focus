@@ -6,7 +6,7 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = SCInsta
 
-$(TWEAK_NAME)_FILES = $(shell find src -type f \( -iname \*.x -o -iname \*.xm -o -iname \*.m \)) $(wildcard modules/JGProgressHUD/*.m)
+$(TWEAK_NAME)_FILES = $(shell find src -type f -iname \*.m) src/Features/Feed/DisableFeedAutoplay.x src/Features/Feed/HideFeedItems.xm src/Features/General/DisableScrollingReels.x src/Features/General/HideExploreGrid.xm src/Features/General/Navigation.xm $(wildcard modules/JGProgressHUD/*.m)
 $(TWEAK_NAME)_FRAMEWORKS = UIKit Foundation CoreGraphics Photos CoreServices SystemConfiguration SafariServices Security QuartzCore
 $(TWEAK_NAME)_PRIVATE_FRAMEWORKS = Preferences
 $(TWEAK_NAME)_CFLAGS = -fobjc-arc -Wno-unsupported-availability-guard -Wno-unused-value -Wno-deprecated-declarations -Wno-nullability-completeness -Wno-unused-function -Wno-incompatible-pointer-types
@@ -18,5 +18,5 @@ include $(THEOS_MAKE_PATH)/tweak.mk
 
 # Build FLEXing for sideloading (not building in dev-mode)
 ifdef SIDELOAD
-	$(TWEAK_NAME)_SUBPROJECTS += modules/flexing
+	$(TWEAK_NAME)_SUBPROJECTS += modules/FLEXing
 endif
